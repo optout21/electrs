@@ -23,7 +23,8 @@ impl Tracker {
     pub fn new(config: &Config, metrics: Metrics) -> Result<Self> {
         let url = format!("http://{}", config.daemon_rpc_addr);
         let options = bindex::Options {
-            skip_rest_api_check: true,
+            // Skip REST API check in case of pruned node (genesis, tip, any block may be missing)
+            skip_rest_api_check: config.pruned,
         };
         let index =
             IndexedChain::open_with_options(&config.db_dir, config.network, Some(url), options)

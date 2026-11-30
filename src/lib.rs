@@ -18,6 +18,7 @@ mod signals;
 mod status;
 mod thread;
 mod tracker;
+mod tx_cache;
 mod types;
 
 pub use server::run;

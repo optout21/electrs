@@ -380,6 +380,7 @@ dependencies = [
  "log",
  "prometheus",
  "rayon",
+ "rust-rocksdb",
  "serde",
  "serde_derive",
  "serde_json",

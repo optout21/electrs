@@ -10,7 +10,12 @@ use crate::{
     metrics::Metrics,
     signals::ExitFlag,
     status::{Balance, ScriptHashStatus, UnspentEntry},
+    tx_cache::{TxCache, TxKey},
 };
+
+/// Only transactions with at least this many confirmations are cached: newer ones may still be
+/// reorged away, and are on disk anyway (bitcoind never prunes the last 288 blocks).
+const TX_CACHE_MIN_CONFIRMATIONS: usize = 100;
 
 /// Electrum protocol subscriptions' tracker
 pub struct Tracker {
@@ -19,6 +24,8 @@ pub struct Tracker {
     ignore_mempool: bool,
     /// Height of the last prune lock set on bitcoind
     prune_lock_height: Option<usize>,
+    /// Persistent cache of confirmed transactions (if enabled)
+    tx_cache: Option<TxCache>,
 }
 
 impl Tracker {
@@ -31,11 +38,21 @@ impl Tracker {
         let index =
             IndexedChain::open_with_options(&config.db_dir, config.network, Some(url), options)
                 .context("failed to open index")?;
+        let tx_cache = if config.tx_cache_size > 0 {
+            let path = config
+                .db_dir
+                .join("tx-cache")
+                .join(config.network.to_string());
+            Some(TxCache::open(&path, config.tx_cache_size)?)
+        } else {
+            None
+        };
         Ok(Self {
             index,
             mempool: Mempool::new(&metrics),
             ignore_mempool: config.ignore_mempool,
             prune_lock_height: None,
+            tx_cache,
         })
     }
 
@@ -111,16 +128,41 @@ impl Tracker {
         Ok(None)
     }
 
-    /// Fetch a confirmed transaction's bytes from bitcoind. On a pruned node, if the data of its
-    /// block is not available anymore, fetch the block from a peer and retry.
+    /// Get a confirmed transaction's bytes: from the tx cache if it is there, otherwise from
+    /// bitcoind (and then store it in the tx cache). On a pruned node, if the data of its block
+    /// is not available anymore, fetch the block from a peer and retry.
     fn get_tx_bytes(&self, daemon: &Daemon, location: &Location) -> Result<Vec<u8>> {
-        match self.index.get_tx_bytes(location) {
+        let key = TxKey::new(location.block_hash(), location.block_offset());
+        if let Some(tx_cache) = &self.tx_cache {
+            match tx_cache.get(&key) {
+                Ok(Some(tx_bytes)) => return Ok(tx_bytes),
+                Ok(None) => (),
+                Err(err) => warn!("failed to read from tx cache: {:#}", err),
+            }
+        }
+        let tx_bytes = match self.index.get_tx_bytes(location) {
             Err(err) if err.is_not_found() && daemon.is_pruned() => {
                 debug!("block {} not available: {}", location.block_hash(), err);
                 daemon.fetch_pruned_block(location.block_hash())?;
-                Ok(self.index.get_tx_bytes(location)?)
+                self.index.get_tx_bytes(location)?
             }
-            res => Ok(res?),
+            res => res?,
+        };
+        self.cache_tx(key, location, &tx_bytes);
+        Ok(tx_bytes)
+    }
+
+    fn cache_tx(&self, key: TxKey, location: &Location, tx_bytes: &[u8]) {
+        let Some(tx_cache) = &self.tx_cache else {
+            return;
+        };
+        let tip_height = self.index.headers().tip_height().unwrap_or(0);
+        let confirmations = (tip_height + 1).saturating_sub(location.block_height());
+        if confirmations < TX_CACHE_MIN_CONFIRMATIONS {
+            return;
+        }
+        if let Err(err) = tx_cache.put(key, tx_bytes) {
+            warn!("failed to write to tx cache: {:#}", err);
         }
     }
 }

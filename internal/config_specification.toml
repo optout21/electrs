@@ -119,6 +119,11 @@ name = "version"
 doc = "Print out the program version."
 
 [[param]]
+name = "tx_cache_size_mb"
+type = "usize"
+doc = "Size of the persistent cache for confirmed transactions, in MB (0 - disable the cache). Mostly useful with --pruned, since transactions in pruned blocks stay available. Default: 100 with --pruned, 0 otherwise"
+
+[[param]]
 name = "index_lookup_limit"
 type = "usize"
 doc = "Number of transactions to lookup before returning an error, to prevent 'too popular' addresses from causing the RPC server to get stuck (0 - disable the limit)"

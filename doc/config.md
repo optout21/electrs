@@ -18,6 +18,15 @@ are served by fetching the block again from a peer (`getblockfrompeer`), which r
 connected peer that serves old blocks. This takes a moment per block, and the peer learns which
 blocks are requested. The fetched blocks are pruned again later.
 
+To avoid most of these fetches, `electrs` keeps the confirmed transactions it reads (with at
+least 100 confirmations) in a persistent cache, in `<db_dir>/tx-cache/<network>`. Its size is
+set by `--tx-cache-size-mb` (default: 100 MB with `--pruned`, disabled otherwise; 0 disables
+it). When it is full, the oldest added transactions are evicted, and a warning is logged: the
+size should be large enough for the transactions of the wallets served. The cache also uses
+some memory, about 100 bytes per cached transaction. Merkle proofs and verbose
+`blockchain.transaction.get` are not served from the cache, so they may still need the block to
+be fetched.
+
 `txindex` is allowed but unnecessary for `electrs`.
 However, you might still need it if you run other services (e.g.`eclair`).
 

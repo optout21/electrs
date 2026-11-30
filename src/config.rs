@@ -14,6 +14,8 @@ use std::time::Duration;
 
 pub const ELECTRS_VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_SERVER_ADDRESS: [u8; 4] = [127, 0, 0, 1]; // by default, serve on IPv4 localhost
+/// Default size of the transaction cache with `--pruned` (it is disabled by default otherwise)
+const DEFAULT_PRUNED_TX_CACHE_SIZE_MB: usize = 100;
 
 mod internal {
     #![allow(unused_attributes, unused_imports, clippy::enum_variant_names)]
@@ -142,6 +144,8 @@ pub struct Config {
     pub sync_once: bool,
     pub skip_block_download_wait: bool,
     pub pruned: bool,
+    /// Maximal size of the transaction cache in bytes (0 = disabled)
+    pub tx_cache_size: usize,
     pub disable_electrum_rpc: bool,
     pub server_banner: String,
 }
@@ -321,6 +325,14 @@ impl Config {
             sync_once: config.sync_once,
             skip_block_download_wait: config.skip_block_download_wait,
             pruned: config.pruned,
+            tx_cache_size: config
+                .tx_cache_size_mb
+                .unwrap_or(if config.pruned {
+                    DEFAULT_PRUNED_TX_CACHE_SIZE_MB
+                } else {
+                    0
+                })
+                .saturating_mul(1_000_000),
             disable_electrum_rpc: config.disable_electrum_rpc,
             server_banner: config.server_banner,
         };
